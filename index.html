@@ -1,0 +1,492 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Bibungo Village — Nzove, Kanyinya Sector</title>
+
+  <!-- Leaflet -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"/>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+
+  <!-- shpjs for shapefile parsing -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/shpjs/3.6.3/shp.min.js"></script>
+
+  <!-- Google Fonts -->
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;800&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet"/>
+
+  <style>
+    :root {
+      --bg:        #0e1a14;
+      --panel:     #162018;
+      --border:    #2a3d2e;
+      --accent:    #5dbd7b;
+      --accent2:   #a8e6bc;
+      --text:      #d4e8d9;
+      --muted:     #7a9e83;
+      --danger:    #e07070;
+      --fill:      rgba(93,189,123,0.20);
+      --stroke:    #5dbd7b;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'DM Sans', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* ── Header ── */
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 24px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      z-index: 1000;
+      flex-shrink: 0;
+    }
+
+    .header-left { display: flex; flex-direction: column; gap: 2px; }
+
+    h1 {
+      font-family: 'Playfair Display', serif;
+      font-size: 1.35rem;
+      font-weight: 800;
+      color: var(--accent);
+      letter-spacing: 0.02em;
+      line-height: 1.1;
+    }
+
+    .breadcrumb {
+      font-size: 0.7rem;
+      font-weight: 300;
+      color: var(--muted);
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    /* ── Upload area ── */
+    .upload-zone {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .upload-btn {
+      position: relative;
+      cursor: pointer;
+      background: transparent;
+      border: 1.5px solid var(--accent);
+      color: var(--accent);
+      font-family: 'DM Sans', sans-serif;
+      font-size: 0.78rem;
+      font-weight: 500;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      padding: 7px 16px;
+      border-radius: 4px;
+      transition: background 0.2s, color 0.2s;
+    }
+    .upload-btn:hover { background: var(--accent); color: var(--bg); }
+    .upload-btn input {
+      position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%;
+    }
+
+    .clear-btn {
+      background: transparent;
+      border: 1.5px solid var(--border);
+      color: var(--muted);
+      font-family: 'DM Sans', sans-serif;
+      font-size: 0.78rem;
+      font-weight: 500;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      padding: 7px 16px;
+      border-radius: 4px;
+      cursor: pointer;
+      transition: border-color 0.2s, color 0.2s;
+    }
+    .clear-btn:hover { border-color: var(--danger); color: var(--danger); }
+
+    /* ── Status bar ── */
+    #status {
+      font-size: 0.72rem;
+      color: var(--muted);
+      max-width: 220px;
+      text-align: right;
+      line-height: 1.4;
+    }
+    #status.ok   { color: var(--accent2); }
+    #status.err  { color: var(--danger); }
+    #status.busy { color: var(--accent); }
+
+    /* ── Map container ── */
+    #map {
+      flex: 1;
+      width: 100%;
+    }
+
+    /* ── Info panel (bottom-left) ── */
+    #info-panel {
+      position: absolute;
+      bottom: 28px;
+      left: 16px;
+      z-index: 900;
+      background: rgba(14,26,20,0.92);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px 18px;
+      min-width: 220px;
+      max-width: 300px;
+      backdrop-filter: blur(6px);
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.3s;
+    }
+    #info-panel.visible { opacity: 1; pointer-events: auto; }
+    #info-panel h3 {
+      font-family: 'Playfair Display', serif;
+      font-size: 0.95rem;
+      color: var(--accent);
+      margin-bottom: 8px;
+    }
+    #info-panel table { width: 100%; border-collapse: collapse; }
+    #info-panel td {
+      font-size: 0.72rem;
+      padding: 3px 0;
+      vertical-align: top;
+    }
+    #info-panel td:first-child { color: var(--muted); padding-right: 10px; white-space: nowrap; }
+    #info-panel td:last-child  { color: var(--text); word-break: break-word; }
+
+    /* ── Legend ── */
+    #legend {
+      position: absolute;
+      top: 14px;
+      right: 14px;
+      z-index: 900;
+      background: rgba(14,26,20,0.90);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px 16px;
+      backdrop-filter: blur(6px);
+      min-width: 170px;
+    }
+    #legend h4 {
+      font-size: 0.68rem;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 10px;
+    }
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 0.75rem;
+      color: var(--text);
+      margin-bottom: 7px;
+    }
+    .legend-swatch {
+      width: 20px; height: 12px;
+      border-radius: 2px;
+      border: 1.5px solid;
+      flex-shrink: 0;
+    }
+
+    /* ── Leaflet overrides ── */
+    .leaflet-control-zoom a {
+      background: var(--panel) !important;
+      color: var(--accent) !important;
+      border-color: var(--border) !important;
+    }
+    .leaflet-control-zoom a:hover { background: var(--border) !important; }
+    .leaflet-control-attribution {
+      background: rgba(14,26,20,0.75) !important;
+      color: var(--muted) !important;
+      font-size: 0.6rem !important;
+    }
+    .leaflet-control-attribution a { color: var(--accent) !important; }
+
+    /* ── Loading overlay ── */
+    #loader {
+      display: none;
+      position: absolute;
+      inset: 0;
+      z-index: 2000;
+      background: rgba(14,26,20,0.65);
+      align-items: center;
+      justify-content: center;
+      backdrop-filter: blur(3px);
+    }
+    #loader.active { display: flex; }
+    .spinner {
+      width: 40px; height: 40px;
+      border: 3px solid var(--border);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+  </style>
+</head>
+<body>
+
+<!-- Header -->
+<header>
+  <div class="header-left">
+    <h1>Bibungo Village</h1>
+    <span class="breadcrumb">Nzove Cell · Kanyinya Sector · Nyarugenge District · Kigali City</span>
+  </div>
+  <div class="upload-zone">
+    <label class="upload-btn">
+      ⬆ Load Shapefile (.zip)
+      <input type="file" id="shpInput" accept=".zip,.shp" multiple/>
+    </label>
+    <button class="clear-btn" id="clearBtn">Clear</button>
+    <div id="status">Upload a zipped shapefile<br/>to display boundaries</div>
+  </div>
+</header>
+
+<!-- Map -->
+<div style="position:relative; flex:1; display:flex; flex-direction:column;">
+  <div id="map"></div>
+
+  <!-- Loading -->
+  <div id="loader"><div class="spinner"></div></div>
+
+  <!-- Legend -->
+  <div id="legend">
+    <h4>Legend</h4>
+    <div class="legend-item">
+      <div class="legend-swatch" style="background:rgba(93,189,123,0.20); border-color:#5dbd7b;"></div>
+      Shapefile Layer
+    </div>
+    <div class="legend-item">
+      <div class="legend-swatch" style="background:rgba(255,180,60,0.15); border-color:#ffb43c;"></div>
+      Reference Marker
+    </div>
+  </div>
+
+  <!-- Feature info -->
+  <div id="info-panel">
+    <h3 id="info-title">Feature Info</h3>
+    <table id="info-table"></table>
+  </div>
+</div>
+
+<script>
+// ── Bibungo / Nzove approximate centroid ──────────────────────────────────────
+const CENTER = [-1.9830, 30.0555];   // lat/lng for Nzove, Kanyinya Sector
+const DEFAULT_ZOOM = 15;
+
+// ── Map init ─────────────────────────────────────────────────────────────────
+const map = L.map('map', {
+  center: CENTER,
+  zoom: DEFAULT_ZOOM,
+  zoomControl: true,
+});
+
+// Basemaps
+const osm = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  attribution: '© OpenStreetMap contributors',
+  maxZoom: 21,
+});
+
+const satellite = L.tileLayer(
+  'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+  {
+    attribution: 'Tiles © Esri',
+    maxZoom: 21,
+  }
+);
+
+const topo = L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', {
+  attribution: '© OpenTopoMap',
+  maxZoom: 17,
+});
+
+satellite.addTo(map);   // default
+
+L.control.layers(
+  { 'Satellite': satellite, 'OpenStreetMap': osm, 'Topo': topo },
+  {},
+  { position: 'topleft' }
+).addTo(map);
+
+// ── Reference marker ─────────────────────────────────────────────────────────
+const markerIcon = L.divIcon({
+  className: '',
+  html: `<div style="
+    width:14px; height:14px;
+    background:#ffb43c;
+    border:2.5px solid #fff;
+    border-radius:50%;
+    box-shadow:0 0 0 3px rgba(255,180,60,0.35);
+  "></div>`,
+  iconSize: [14, 14],
+  iconAnchor: [7, 7],
+});
+
+const refMarker = L.marker(CENTER, { icon: markerIcon })
+  .addTo(map)
+  .bindPopup(`
+    <b style="color:#5dbd7b">Bibungo Village</b><br/>
+    <span style="font-size:0.8em; color:#888">
+      Nzove Cell, Kanyinya Sector<br/>
+      Nyarugenge District, Kigali City
+    </span>
+  `);
+
+// ── Shapefile state ───────────────────────────────────────────────────────────
+let shapeLayer = null;
+
+const status  = document.getElementById('status');
+const loader  = document.getElementById('loader');
+const infoPanel = document.getElementById('info-panel');
+const infoTitle = document.getElementById('info-title');
+const infoTable = document.getElementById('info-table');
+
+function setStatus(msg, cls = '') {
+  status.textContent = msg;
+  status.className = cls;
+}
+
+// ── Shapefile style ───────────────────────────────────────────────────────────
+function shpStyle() {
+  return {
+    fillColor:   '#5dbd7b',
+    fillOpacity: 0.20,
+    color:       '#5dbd7b',
+    weight:      2,
+    opacity:     0.85,
+  };
+}
+
+function highlightStyle() {
+  return {
+    fillColor:   '#a8e6bc',
+    fillOpacity: 0.35,
+    color:       '#a8e6bc',
+    weight:      3,
+  };
+}
+
+// ── Feature interactions ──────────────────────────────────────────────────────
+function onEachFeature(feature, layer) {
+  layer.on({
+    mouseover(e) {
+      e.target.setStyle(highlightStyle());
+      e.target.bringToFront();
+
+      // Show info panel
+      const props = feature.properties || {};
+      const keys  = Object.keys(props).filter(k => props[k] !== null && props[k] !== '');
+      if (keys.length) {
+        infoTitle.textContent = props.Name || props.name || props.NAME || props.village || 'Feature';
+        infoTable.innerHTML = keys.map(k =>
+          `<tr><td>${k}</td><td>${props[k]}</td></tr>`
+        ).join('');
+        infoPanel.classList.add('visible');
+      }
+    },
+    mouseout(e) {
+      if (shapeLayer) shapeLayer.resetStyle(e.target);
+      infoPanel.classList.remove('visible');
+    },
+    click(e) {
+      map.fitBounds(e.target.getBounds(), { padding: [40, 40] });
+    },
+  });
+}
+
+// ── Load shapefile ────────────────────────────────────────────────────────────
+document.getElementById('shpInput').addEventListener('change', async function(e) {
+  const files = Array.from(e.target.files);
+  if (!files.length) return;
+
+  loader.classList.add('active');
+  setStatus('Reading file…', 'busy');
+
+  try {
+    let geojson = null;
+
+    // Accept a single .zip or multiple .shp + .dbf etc.
+    const zipFile = files.find(f => f.name.endsWith('.zip'));
+
+    if (zipFile) {
+      const buf = await zipFile.arrayBuffer();
+      geojson = await shp(buf);
+    } else {
+      // Try raw .shp (shpjs can handle ArrayBuffer of .shp alone, less attributes)
+      const shpFile = files.find(f => f.name.endsWith('.shp'));
+      if (!shpFile) throw new Error('No .zip or .shp file found.');
+      const buf = await shpFile.arrayBuffer();
+      geojson = await shp(buf);
+    }
+
+    // Remove previous
+    if (shapeLayer) { map.removeLayer(shapeLayer); shapeLayer = null; }
+
+    // Support FeatureCollection or array of them
+    const collections = Array.isArray(geojson) ? geojson : [geojson];
+
+    const layers = collections.map(col =>
+      L.geoJSON(col, {
+        style: shpStyle,
+        onEachFeature,
+        pointToLayer(feature, latlng) {
+          return L.circleMarker(latlng, {
+            radius: 6,
+            fillColor: '#5dbd7b',
+            color: '#fff',
+            weight: 1.5,
+            fillOpacity: 0.85,
+          });
+        },
+      })
+    );
+
+    shapeLayer = L.layerGroup(layers).addTo(map);
+
+    // Zoom to extent
+    const bounds = layers.reduce((acc, l) => {
+      try { return acc ? acc.extend(l.getBounds()) : l.getBounds(); }
+      catch { return acc; }
+    }, null);
+    if (bounds) map.fitBounds(bounds, { padding: [30, 30] });
+
+    // Count features
+    let total = 0;
+    collections.forEach(c => { if (c.features) total += c.features.length; });
+    setStatus(`✓ ${total} feature${total !== 1 ? 's' : ''} loaded`, 'ok');
+
+  } catch(err) {
+    console.error(err);
+    setStatus('Error: ' + err.message, 'err');
+  } finally {
+    loader.classList.remove('active');
+    this.value = '';   // reset input
+  }
+});
+
+// ── Clear button ─────────────────────────────────────────────────────────────
+document.getElementById('clearBtn').addEventListener('click', () => {
+  if (shapeLayer) { map.removeLayer(shapeLayer); shapeLayer = null; }
+  infoPanel.classList.remove('visible');
+  map.setView(CENTER, DEFAULT_ZOOM);
+  setStatus('Upload a zipped shapefile\nto display boundaries', '');
+});
+
+// ── Scale control ─────────────────────────────────────────────────────────────
+L.control.scale({ imperial: false, position: 'bottomright' }).addTo(map);
+</script>
+</body>
+</html>
